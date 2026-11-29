@@ -23,6 +23,42 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // 斗燈系統管理員權限
+    function isLampAdmin() {
+      return isAdmin() &&
+        request.auth.token.email_verified == true;
+    }
+
+    // 家庭基本資料
+    match /households/{householdId} {
+      allow read, create, update, delete: if isLampAdmin();
+    }
+
+    // 家庭成員資料
+    match /members/{memberId} {
+      allow read, create, update, delete: if isLampAdmin();
+    }
+
+    // 年度斗燈登記紀錄
+    match /lamp_registrations/{registrationId} {
+      allow read, create, update, delete: if isLampAdmin();
+    }
+
+    // 燈種及收費設定
+    match /lamp_types/{lampTypeId} {
+      allow read, create, update, delete: if isLampAdmin();
+    }
+
+    // 管理員操作紀錄
+    match /audit_logs/{logId} {
+      allow read, create: if isLampAdmin();
+      allow update, delete: if false;
+    }
+
+
+
+
+
     match /news/{newsId} {
       allow read: if isAdmin() || resource.data.published == true;
       allow create, update, delete: if isAdmin();
