@@ -18,6 +18,7 @@ const memberFields = {
   birthLunarDay: 'birth-lunar-day', birthLunarLeapMonth: 'birth-lunar-leap',
   phone: 'phone', notes: 'notes', active: 'active'
 };
+export const lampRegistrationCollection = 'lamp_registrations';
 const paymentLabels = { unknown: '未確認', unpaid: '未繳', partial: '部分繳費', paid: '已繳清' };
 const $ = id => document.getElementById(id);
 
@@ -56,6 +57,15 @@ function row(text, actions) {
     item.append(button);
   }
   return item;
+}
+
+export function createLampRegistration(db, record) {
+  const id = makeRegistrationId(record.memberId, record.year, record.lampType);
+  const registration = doc(db, lampRegistrationCollection, id);
+  return runTransaction(db, async transaction => {
+    if ((await transaction.get(registration)).exists()) throw new Error('duplicate');
+    transaction.set(registration, record);
+  });
 }
 
 export function initializeHouseholdAdmin(db) {
@@ -149,7 +159,7 @@ export function initializeHouseholdAdmin(db) {
     ));
     list('household-search-results', results.map(household => row(
       [household.headName, household.phone, household.active === false ? '已停用' : ''].filter(Boolean).join(' · '),
-      [['開啟', () => perform('household-status', check => openHousehold(household, check))]]
+      [['編輯', () => perform('household-status', check => openHousehold(household, check))]]
     )), '沒有符合的家庭。');
     return `找到 ${results.length} 戶。`;
   });
@@ -197,14 +207,10 @@ export function initializeHouseholdAdmin(db) {
       lampType, ...LAMP_ITEMS[lampType], notes: $('lamp-notes').value
     });
     if (validateRegistration(data).length) return '請確認成員、年度及登記項目。';
-    const registration = ref('lampRegistrations', makeRegistrationId(data.memberId, data.year, lampType));
     const record = {
       ...data, ...created(), registeredAt: serverTimestamp(), cancelledAt: null, amountPaid: 0, paidOn: ''
     };
-    await runTransaction(db, async transaction => {
-      if ((await transaction.get(registration)).exists()) throw new Error('duplicate');
-      transaction.set(registration, record);
-    });
+    await createLampRegistration(db, record);
     if (current() && householdId === data.householdId) $('lamp-notes').value = '';
     return '已建立登記。可到斗燈登記總表更新繳費。';
   });
@@ -235,7 +241,7 @@ export function initializeHouseholdAdmin(db) {
     const status = $('lamp-filter-status').value;
     const payment = $('lamp-filter-payment').value;
     const term = normalizeSearchTerm($('lamp-filter-name').value);
-    const source = year ? query(col('lampRegistrations'), where('year', '==', Number(year) + 1911)) : col('lampRegistrations');
+    const source = year ? query(col(lampRegistrationCollection), where('year', '==', Number(year) + 1911)) : col(lampRegistrationCollection);
     const [registrations, people] = await Promise.all([records(source), records(col('members'))]);
     if (!current()) return;
     const names = new Map(people.map(member => [member.id, member.name]));
@@ -267,7 +273,7 @@ export function initializeHouseholdAdmin(db) {
     if (!validPayment(Number($('lamp-amount-paid').max), amountPaid, paidOn)) {
       return '請確認實收金額。實收大於零時須填收款日期，未收款時請清空日期。';
     }
-    const registration = ref('lampRegistrations', id);
+    const registration = ref(lampRegistrationCollection, id);
     const changes = { amountPaid, paidOn, ...audit() };
     await runTransaction(db, async transaction => {
       const item = (await transaction.get(registration)).data();
